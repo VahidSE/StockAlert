@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { apiRequest, extractToken, readField, readList, roleLabel } from "./api.js";
 
+const pendingMonthlySummaryRequests = new Map();
+
 const pageConfig = {
   Overview: { title: "Overview", subtitle: "A quick look at this shop's inventory activity." },
   Stock: { title: "Stock", subtitle: "Manage items currently in your inventory.", action: "Add stock" },
@@ -118,6 +120,89 @@ function getRecordLabel(page, record) {
   const category = readField(record, ["category", "categoryName"], "");
   const subcategory = readField(record, ["subcategory"], "");
   return [category, subcategory].filter((value) => value && value !== "—").join(" / ") || `this ${page.toLowerCase()} record`;
+}
+
+function findSummaryList(value) {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== "object") return null;
+  for (const key of ["items", "data", "results", "result", "summary", "stockSummary"]) {
+    const candidate = Object.entries(value).find(([name]) => name.toLowerCase() === key.toLowerCase())?.[1];
+    if (Array.isArray(candidate)) return candidate;
+    if (candidate && typeof candidate === "object") {
+      const nested = findSummaryList(candidate);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function formatSummaryLabel(value) {
+  return String(value)
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatSummaryValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function parseMonthlySummary(value, fallbackMonth) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  const normalizeKey = (key) => key.replace(/[^a-z]/gi, "").toLowerCase();
+  const earnedEntry = entries.find(([key]) => {
+    const name = normalizeKey(key);
+    return name.includes("amount") && name.includes("earned");
+  });
+  const investedEntry = entries.find(([key]) => {
+    const name = normalizeKey(key);
+    return name.includes("amount") && name.includes("invested");
+  });
+  if (!earnedEntry || !investedEntry) return null;
+
+  const totalAmountEarned = Number(earnedEntry[1]);
+  const totalAmountInvested = Number(investedEntry[1]);
+  const rawMonth = readField(value, ["month", "monthNumber"], null);
+  const month = rawMonth === null ? fallbackMonth : Number(rawMonth);
+  if (!Number.isFinite(totalAmountEarned) || !Number.isFinite(totalAmountInvested) || !Number.isInteger(month) || month < 0 || month > 12) {
+    return null;
+  }
+  return { month, totalAmountEarned, totalAmountInvested };
+}
+
+function readMonthlySummaries(value, requestedMonth) {
+  if (Array.isArray(value)) {
+    const summaries = value.map((item, index) => parseMonthlySummary(
+      item,
+      requestedMonth ? Number(requestedMonth) : value.length > 1 ? index + 1 : 0,
+    ));
+    return summaries.every(Boolean) ? summaries : null;
+  }
+  if (!value || typeof value !== "object") return null;
+
+  const entries = Object.entries(value);
+  const directSummary = parseMonthlySummary(value, requestedMonth ? Number(requestedMonth) : 0);
+  if (directSummary) return [directSummary];
+  for (const [, nested] of entries) {
+    if (nested && typeof nested === "object") {
+      const summaries = readMonthlySummaries(nested, requestedMonth);
+      if (summaries) return summaries;
+    }
+  }
+  return null;
+}
+
+function requestMonthlySummary(path, token) {
+  const key = `${token}:${path}`;
+  if (!pendingMonthlySummaryRequests.has(key)) {
+    const request = apiRequest(path, { token }).finally(() => pendingMonthlySummaryRequests.delete(key));
+    pendingMonthlySummaryRequests.set(key, request);
+  }
+  return pendingMonthlySummaryRequests.get(key);
 }
 
 function getEditValues(page, record) {
@@ -443,12 +528,29 @@ function DataTable({ page, rows, onEdit, onDelete }) {
   );
 }
 
-function Overview({ data, shopName, onNavigate, onEdit, onDelete }) {
+function Overview({ data, stockSummary, stockSummaryLoading, stockSummaryError, monthlyAmounts, monthlyAmountLoading, monthlyAmountError, monthlyYear, monthlyMonth, onMonthlyYearChange, onMonthlyMonthChange, onGetMonthlyAmounts, shopName, onNavigate, onEdit, onDelete }) {
   const cards = [
     { label: "STOCK RECORDS", value: data.stock.length, icon: ShoppingBag, className: "blue" },
     { label: "TRANSACTIONS", value: data.transactions.length, icon: ClipboardList, className: "green" },
     { label: "CATEGORIES", value: data.categories.length, icon: Boxes, className: "purple" },
   ];
+  const summaryRecords = findSummaryList(stockSummary);
+  let summarySource = stockSummary;
+  if (summarySource && !Array.isArray(summarySource) && typeof summarySource === "object") {
+    for (const key of ["data", "result", "summary", "stockSummary"]) {
+      const candidate = Object.entries(summarySource).find(([name]) => name.toLowerCase() === key.toLowerCase())?.[1];
+      if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+        summarySource = candidate;
+        break;
+      }
+    }
+  }
+  const summaryObject = summarySource && !Array.isArray(summarySource) && typeof summarySource === "object"
+    ? Object.entries(summarySource).filter(([, value]) => typeof value !== "object")
+    : [];
+  const summaryColumns = summaryRecords
+    ? [...new Set(summaryRecords.flatMap((record) => record && typeof record === "object" ? Object.keys(record) : []))].slice(0, 7)
+    : [];
   return (
     <>
       <div className="overview-welcome">
@@ -463,6 +565,80 @@ function Overview({ data, shopName, onNavigate, onEdit, onDelete }) {
           </article>
         ))}
       </div>
+      <section className="panel stock-summary-panel">
+        <div className="panel-head">
+          <div><h2>Stock summary</h2><p>Live result from GetStockSummary.</p></div>
+          {stockSummaryLoading && <span className="loading-label">Refreshing…</span>}
+        </div>
+        {stockSummaryError ? (
+          <div className="summary-empty"><strong>Summary unavailable</strong><span>{stockSummaryError}</span></div>
+        ) : stockSummaryLoading ? (
+          <div className="summary-empty"><span>Loading stock summary…</span></div>
+        ) : summaryRecords ? (
+          summaryRecords.length ? (
+            <div className="table-scroll">
+              <table className="data-table summary-table">
+                <thead><tr>{summaryColumns.map((key) => <th key={key}>{formatSummaryLabel(key)}</th>)}</tr></thead>
+                <tbody>{summaryRecords.map((record, index) => (
+                  <tr key={index}>{summaryColumns.map((key) => <td key={key}>{formatSummaryValue(record?.[key])}</td>)}</tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="summary-empty"><strong>No summary data</strong><span>The API returned an empty stock summary.</span></div>
+          )
+        ) : summaryObject.length ? (
+          <div className="stock-summary-values">
+            {summaryObject.map(([key, value]) => (
+              <div className="stock-summary-value" key={key}>
+                <span>{formatSummaryLabel(key)}</span>
+                <strong>{formatSummaryValue(value)}</strong>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="summary-empty"><strong>No summary data</strong><span>The API returned no stock summary values.</span></div>
+        )}
+      </section>
+      <section className="panel monthly-amount-panel">
+        <div className="panel-head">
+          <div><h2>Monthly amount summary</h2><p>Live result from GetMonthlyAmountSummary.</p></div>
+          {monthlyAmountLoading && <span className="loading-label">Loading…</span>}
+        </div>
+        <form className="monthly-amount-filters" onSubmit={(event) => { event.preventDefault(); onGetMonthlyAmounts(); }}>
+          <label>Year
+            <input type="number" min="1" step="1" required value={monthlyYear} onChange={(event) => onMonthlyYearChange(event.target.value)} />
+          </label>
+          <label>Month
+            <select value={monthlyMonth} onChange={(event) => onMonthlyMonthChange(event.target.value)}>
+              <option value="">All months</option>
+              {Array.from({ length: 12 }, (_, index) => (
+                <option value={index + 1} key={index}>{new Date(2000, index).toLocaleString(undefined, { month: "long" })}</option>
+              ))}
+            </select>
+          </label>
+          <button className="primary-button" type="submit" disabled={monthlyAmountLoading}>Get</button>
+        </form>
+        {monthlyAmountError ? (
+          <div className="summary-empty"><strong>Monthly summary unavailable</strong><span>{monthlyAmountError}</span></div>
+        ) : monthlyAmountLoading ? (
+          <div className="summary-empty"><span>Loading monthly amounts…</span></div>
+        ) : monthlyAmounts.length ? (
+          <div className="monthly-amount-list">
+            {monthlyAmounts.map(({ month, totalAmountEarned, totalAmountInvested }) => (
+              <div className="monthly-amount-row" key={month}>
+                <span>{month === 0 ? "Year total" : new Date(2000, month - 1).toLocaleString(undefined, { month: "long" })}</span>
+                <div className="monthly-amount-values">
+                  <div><small>Total Amount Earned</small><strong>{formatAmount(totalAmountEarned)}</strong></div>
+                  <div><small>Total Amount Invested</small><strong>{formatAmount(totalAmountInvested)}</strong></div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="summary-empty"><span>No monthly amounts greater than 0 for {monthlyYear}{monthlyMonth ? `, ${new Date(2000, Number(monthlyMonth) - 1).toLocaleString(undefined, { month: "long" })}` : ""}.</span></div>
+        )}
+      </section>
       <section className="panel recent-panel">
         <div className="panel-head"><div><h2>Recent inventory</h2><p>Latest stock entries for this shop.</p></div><button className="link-button" onClick={() => onNavigate("Stock")}>View stock <ArrowUpRight size={14} /></button></div>
         <DataTable page="Stock" rows={data.stock.slice(0, 5)} onEdit={onEdit} onDelete={onDelete} />
@@ -478,6 +654,16 @@ function App() {
   const [shopId, setShopId] = useState("");
   const [page, setPage] = useState("Overview");
   const [data, setData] = useState({ stock: [], transactions: [], categories: [], users: [] });
+  const [stockSummary, setStockSummary] = useState(null);
+  const [stockSummaryLoading, setStockSummaryLoading] = useState(false);
+  const [stockSummaryError, setStockSummaryError] = useState("");
+  const currentYear = new Date().getFullYear();
+  const [monthlyYear, setMonthlyYear] = useState(String(currentYear));
+  const [monthlyMonth, setMonthlyMonth] = useState("");
+  const [monthlyQuery, setMonthlyQuery] = useState({ year: currentYear, month: "" });
+  const [monthlyAmounts, setMonthlyAmounts] = useState([]);
+  const [monthlyAmountLoading, setMonthlyAmountLoading] = useState(false);
+  const [monthlyAmountError, setMonthlyAmountError] = useState("");
   const [loadingSession, setLoadingSession] = useState(Boolean(token));
   const [loadingData, setLoadingData] = useState(false);
   const [dialog, setDialog] = useState("");
@@ -550,6 +736,22 @@ function App() {
           transactions: readList(responses[1], "transactions"),
           categories: readList(responses[2], "categories"),
         }));
+        setStockSummaryLoading(true);
+        setStockSummaryError("");
+        const summaryShopName = encodeURIComponent(getShopName(currentShop));
+        apiRequest(`/reports/stock-summary?shopName=${summaryShopName}`, { token })
+          .then((summaryResponse) => {
+            if (active) setStockSummary(summaryResponse);
+          })
+          .catch((summaryError) => {
+            if (active) {
+              setStockSummary(null);
+              setStockSummaryError(summaryError.message);
+            }
+          })
+          .finally(() => {
+            if (active) setStockSummaryLoading(false);
+          });
       } else if (page === "Stock" || page === "Transactions") {
         setData((current) => ({
           ...current,
@@ -566,6 +768,41 @@ function App() {
     });
     return () => { active = false; };
   }, [token, shopId, currentShop, page, refreshKey]);
+
+  useEffect(() => {
+    if (!token || !shopId || !currentShop || page !== "Overview") return undefined;
+    let active = true;
+    setMonthlyAmountLoading(true);
+    setMonthlyAmountError("");
+    const shopName = encodeURIComponent(getShopName(currentShop));
+    const monthFilter = monthlyQuery.month ? `&month=${monthlyQuery.month}` : "";
+    const path = `/reports/monthly-amount-summary?year=${monthlyQuery.year}${monthFilter}&shopName=${shopName}`;
+    requestMonthlySummary(path, token)
+      .then((response) => {
+        const results = readMonthlySummaries(response, monthlyQuery.month);
+        if (!results) {
+          throw new Error("The API returned an unexpected monthly amount summary response.");
+        }
+        return results;
+      }).then((results) => {
+      if (active) setMonthlyAmounts(results.filter(({ totalAmountEarned, totalAmountInvested }) => totalAmountEarned > 0 || totalAmountInvested > 0));
+    }).catch((requestError) => {
+      if (active) {
+        setMonthlyAmounts([]);
+        setMonthlyAmountError(requestError.message);
+      }
+    }).finally(() => {
+      if (active) setMonthlyAmountLoading(false);
+    });
+    return () => { active = false; };
+  }, [token, shopId, currentShop, page, monthlyQuery]);
+
+  function getMonthlyAmounts() {
+    const year = Number(monthlyYear);
+    if (Number.isInteger(year) && year > 0) {
+      setMonthlyQuery({ year, month: monthlyMonth });
+    }
+  }
 
   function authenticate(nextToken) {
     sessionStorage.setItem("openhero.token", nextToken);
@@ -717,7 +954,7 @@ function App() {
           ) : (
             <>
               {page === "Overview" ? (
-                loadingData ? <div className="loading-state">Loading shop data…</div> : <Overview data={data} shopName={getShopName(currentShop)} onNavigate={setPage} onEdit={openEditDialog} onDelete={requestDelete} />
+                loadingData ? <div className="loading-state">Loading shop data…</div> : <Overview data={data} stockSummary={stockSummary} stockSummaryLoading={stockSummaryLoading} stockSummaryError={stockSummaryError} monthlyAmounts={monthlyAmounts} monthlyAmountLoading={monthlyAmountLoading} monthlyAmountError={monthlyAmountError} monthlyYear={monthlyYear} monthlyMonth={monthlyMonth} onMonthlyYearChange={setMonthlyYear} onMonthlyMonthChange={setMonthlyMonth} onGetMonthlyAmounts={getMonthlyAmounts} shopName={getShopName(currentShop)} onNavigate={setPage} onEdit={openEditDialog} onDelete={requestDelete} />
               ) : (
                 <>
                   <section className="section-heading">

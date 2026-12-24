@@ -74,6 +74,29 @@ h1 { margin: 9px 0 4px; color: #202b3c; font: 700 27px "Manrope", sans-serif; le
 .summary-label { display: block; color: #8d97a4; font-size: 8px; letter-spacing: .7px; font-weight: 700; }
 .summary-card strong { display: block; margin-top: 3px; color: #202b3c; font: 700 21px "Manrope", sans-serif; }
 .panel { overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.stock-summary-panel { margin-bottom: 17px; }
+.stock-summary-panel .panel-head { border-bottom: 1px solid #f1f3f5; }
+.stock-summary-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.stock-summary-value { min-height: 82px; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 14px 18px; border-right: 1px solid #f1f3f5; }
+.stock-summary-value:last-child { border-right: 0; }
+.stock-summary-value span { color: #8d97a4; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.stock-summary-value strong { color: #253247; font: 700 18px "Manrope", sans-serif; }
+.summary-table th { border-top: 0; }
+.summary-empty { min-height: 115px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #8792a0; font-size: 11px; }
+.summary-empty strong { color: #445164; font-size: 12px; }
+.monthly-amount-panel { margin-bottom: 17px; }
+.monthly-amount-panel .panel-head { border-bottom: 1px solid #f1f3f5; }
+.monthly-amount-filters { display: flex; align-items: flex-end; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #f1f3f5; }
+.monthly-amount-filters label { display: grid; gap: 5px; color: #768292; font-size: 9px; font-weight: 600; }
+.monthly-amount-filters input, .monthly-amount-filters select { min-width: 130px; height: 34px; padding: 0 9px; border: 1px solid #e6ebf0; border-radius: 5px; color: #465365; background: #fff; font: inherit; font-size: 10px; }
+.monthly-amount-filters input { width: 110px; min-width: 110px; }
+.monthly-amount-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.monthly-amount-row { min-height: 100px; display: flex; flex-direction: column; justify-content: center; gap: 9px; padding: 12px 18px; border-right: 1px solid #f1f3f5; border-bottom: 1px solid #f1f3f5; }
+.monthly-amount-row span { color: #8d97a4; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.monthly-amount-values { display: grid; gap: 7px; }
+.monthly-amount-values > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.monthly-amount-values small { color: #8d97a4; font-size: 9px; }
+.monthly-amount-values strong { color: #253247; font: 700 14px "Manrope", sans-serif; }
 .panel-head { min-height: 68px; display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 14px 18px; }
 .panel-head h2 { margin: 0; color: #253247; font: 700 13px "Manrope", sans-serif; }
 .panel-head p { margin: 4px 0 0; color: #9aa3af; font-size: 9px; }
@@ -173,6 +196,7 @@ h1 { margin: 9px 0 4px; color: #202b3c; font: 700 27px "Manrope", sans-serif; le
   .summary-card { min-height: 96px; }
   .section-heading, .overview-welcome { align-items: flex-start; flex-direction: column; }
   .section-heading .primary-button, .overview-welcome .outline-button { align-self: stretch; }
+  .monthly-amount-filters { flex-wrap: wrap; }
   .dialog-fields { grid-template-columns: 1fr; }
   .page-footer { flex-wrap: wrap; row-gap: 7px; }
   .page-footer span:nth-child(2) { width: 100%; order: 3; padding-left: 0; border: 0; }
