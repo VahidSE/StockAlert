@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-By default, Vite proxies `/api/v1` to `https://localhost:7265`, using the API host you provided. To use another API origin, set `VITE_API_BASE_URL` to its `/api/v1` URL. When the frontend and API are hosted separately outside local development, configure the API's CORS policy or a reverse proxy to allow the frontend origin.
+In development, Vite proxies `/api/v1` to the OpenHero API. In production, requests go directly to `https://openheroapi-hxg8augpb6gjfqb7.westus3-01.azurewebsites.net/api/v1` by default, rather than the frontend's origin. To use another API, set `VITE_API_BASE_URL` to its `/api/v1` URL at build time. When the frontend and API are hosted separately, configure the API's CORS policy to allow the frontend origin.
 
 Create a production build with `npm run build`.
 

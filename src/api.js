@@ -1,4 +1,7 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
+const DEFAULT_API_BASE_URL = import.meta.env.DEV
+  ? "/api/v1"
+  : "https://openheroapi-hxg8augpb6gjfqb7.westus3-01.azurewebsites.net/api/v1";
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL).replace(/\/$/, "");
 
 export async function apiRequest(path, { token, method = "GET", body } = {}) {
   const headers = { Accept: "application/json" };
